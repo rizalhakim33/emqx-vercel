@@ -373,7 +373,7 @@
         </div>
         <div class="cfg-group">
           <label class="cfg-label">WebSocket Port</label>
-          <input class="cfg-input" id="cfg-port" type="number" placeholder="8084" value="8084">
+          <input class="cfg-input" id="cfg-port" type="number" placeholder="8084" value="8884">
         </div>
         <div class="cfg-group">
           <label class="cfg-label">Topic</label>
@@ -510,8 +510,8 @@ function onTLSChange() {
   const tls  = document.getElementById('cfg-tls').checked;
   const port = document.getElementById('cfg-port');
   document.getElementById('tls-label').textContent = tls ? 'WSS (port 8084)' : 'WS (port 8083)';
-  if (tls  && port.value == 8083) port.value = 8084;
-  if (!tls && port.value == 8084) port.value = 8083;
+  if (tls  && port.value == 8083) port.value = 8884;
+  if (!tls && port.value == 8084) port.value = 8883;
 }
 
 function setConnBadge(state) {
