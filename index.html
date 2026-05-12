@@ -1,0 +1,739 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Honicel LAM Dashboard</title>
+  <script src="https://unpkg.com/mqtt@5.3.4/dist/mqtt.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --bg:       #080c10;
+      --surface:  #0d1219;
+      --border:   #1c2330;
+      --border2:  #263040;
+      --text:     #cdd9e5;
+      --muted:    #768390;
+      --blue:     #4493f8;
+      --green:    #3fb950;
+      --orange:   #e3b341;
+      --red:      #f85149;
+      --purple:   #bc8cff;
+      --teal:     #2dd4bf;
+    }
+
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+    }
+
+    /* ── Layout ── */
+    .app { display: grid; grid-template-rows: 56px 1fr; min-height: 100vh; }
+
+    /* ── Topbar ── */
+    .topbar {
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 24px;
+      background: var(--surface);
+      position: sticky; top: 0; z-index: 100;
+    }
+
+    .topbar-left { display: flex; align-items: center; gap: 12px; }
+
+    .logo {
+      width: 28px; height: 28px;
+      background: linear-gradient(135deg, var(--blue), var(--teal));
+      border-radius: 7px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 14px; font-weight: 800; color: #fff;
+    }
+
+    .app-name { font-size: 15px; font-weight: 700; color: var(--text); }
+    .app-sub  { font-size: 11px; color: var(--muted); }
+
+    .topbar-right { display: flex; align-items: center; gap: 10px; }
+
+    .conn-badge {
+      display: flex; align-items: center; gap: 6px;
+      padding: 4px 10px;
+      border-radius: 20px;
+      border: 1px solid var(--border2);
+      font-size: 12px; font-weight: 600;
+      background: var(--surface);
+      transition: all 0.3s;
+    }
+
+    .conn-badge.connected    { border-color: var(--green); color: var(--green); }
+    .conn-badge.disconnected { border-color: var(--red);   color: var(--red);   }
+    .conn-badge.connecting   { border-color: var(--orange);color: var(--orange);}
+
+    .conn-dot {
+      width: 7px; height: 7px; border-radius: 50%;
+      background: currentColor;
+    }
+
+    .conn-badge.connected .conn-dot { animation: blink 2s infinite; }
+
+    @keyframes blink { 0%,100%{opacity:1} 50%{opacity:.3} }
+
+    .btn-icon {
+      width: 32px; height: 32px;
+      border-radius: 6px;
+      border: 1px solid var(--border2);
+      background: transparent;
+      color: var(--muted);
+      cursor: pointer;
+      font-size: 15px;
+      display: flex; align-items: center; justify-content: center;
+      transition: all 0.2s;
+    }
+
+    .btn-icon:hover { background: var(--border); color: var(--text); }
+
+    /* ── Main ── */
+    .main { padding: 22px 24px; max-width: 1200px; margin: 0 auto; width: 100%; }
+
+    /* ── Config panel ── */
+    .config-panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      margin-bottom: 22px;
+      overflow: hidden;
+      transition: all 0.3s;
+    }
+
+    .config-panel.collapsed .config-body { display: none; }
+
+    .config-head {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 13px 18px;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .config-head:hover { background: rgba(255,255,255,0.02); }
+
+    .config-head-left { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; }
+    .config-chevron { transition: transform 0.2s; color: var(--muted); font-size: 12px; }
+    .config-panel:not(.collapsed) .config-chevron { transform: rotate(180deg); }
+
+    .config-body {
+      padding: 0 18px 18px;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+      gap: 12px;
+    }
+
+    .cfg-group { display: flex; flex-direction: column; gap: 5px; }
+    .cfg-label { font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.7px; }
+
+    .cfg-input {
+      background: var(--bg);
+      border: 1px solid var(--border2);
+      border-radius: 6px;
+      padding: 8px 10px;
+      font-size: 13px;
+      color: var(--text);
+      width: 100%;
+      transition: border-color 0.2s;
+    }
+
+    .cfg-input:focus { outline: none; border-color: var(--blue); }
+
+    .cfg-row { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+
+    .toggle { position: relative; display: inline-block; width: 38px; height: 22px; flex-shrink: 0; }
+    .toggle input { opacity: 0; width: 0; height: 0; }
+    .toggle-track {
+      position: absolute; inset: 0;
+      background: var(--border2); border-radius: 22px; cursor: pointer;
+      transition: background 0.2s;
+    }
+    .toggle-track:before {
+      content: ''; position: absolute;
+      width: 16px; height: 16px; left: 3px; top: 3px;
+      background: var(--muted); border-radius: 50%;
+      transition: all 0.2s;
+    }
+    .toggle input:checked + .toggle-track { background: var(--blue); }
+    .toggle input:checked + .toggle-track:before { transform: translateX(16px); background: #fff; }
+    .toggle-label { font-size: 12px; color: var(--muted); }
+
+    .btn-connect {
+      padding: 8px 20px;
+      background: var(--blue);
+      color: #fff;
+      border: none;
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.2s;
+      align-self: flex-end;
+      height: 36px;
+    }
+
+    .btn-connect:hover { background: #58a6ff; }
+    .btn-connect:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    /* ── Alert ── */
+    .alert {
+      border-radius: 8px;
+      padding: 10px 14px;
+      font-size: 12px;
+      margin-bottom: 16px;
+      display: none;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .alert.show { display: flex; }
+    .alert.warn { background: #1c1600; border: 1px solid var(--orange); color: var(--orange); }
+    .alert.err  { background: #1a0505; border: 1px solid var(--red);    color: var(--red);    }
+
+    /* ── Metrics grid ── */
+    .section-label {
+      font-size: 11px; font-weight: 700;
+      text-transform: uppercase; letter-spacing: 0.8px;
+      color: var(--muted); margin-bottom: 12px;
+    }
+
+    .metrics-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+      gap: 12px;
+      margin-bottom: 22px;
+    }
+
+    .metric-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+      position: relative;
+      overflow: hidden;
+      transition: border-color 0.2s, transform 0.15s;
+    }
+
+    .metric-card:hover { border-color: var(--border2); transform: translateY(-1px); }
+
+    .metric-card::after {
+      content: '';
+      position: absolute;
+      top: 0; left: 0; right: 0; height: 2px;
+      border-radius: 10px 10px 0 0;
+    }
+
+    .metric-card.c-blue::after   { background: var(--blue); }
+    .metric-card.c-green::after  { background: var(--green); }
+    .metric-card.c-purple::after { background: var(--purple); }
+    .metric-card.c-orange::after { background: var(--orange); }
+    .metric-card.c-teal::after   { background: var(--teal); }
+
+    .metric-lbl {
+      font-size: 11px; font-weight: 700;
+      text-transform: uppercase; letter-spacing: 0.7px;
+      color: var(--muted); margin-bottom: 8px;
+    }
+
+    .metric-val {
+      font-size: 34px; font-weight: 800;
+      color: var(--text); line-height: 1;
+      font-variant-numeric: tabular-nums;
+      margin-bottom: 4px;
+      transition: color 0.3s;
+    }
+
+    .metric-val.updated { color: var(--blue); }
+
+    .metric-unit { font-size: 11px; color: var(--muted); }
+
+    /* ── Two col layout ── */
+    .two-col {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+      margin-bottom: 22px;
+    }
+
+    @media (max-width: 700px) { .two-col { grid-template-columns: 1fr; } }
+
+    /* ── Chart card ── */
+    .chart-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 18px;
+    }
+
+    .chart-head {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 14px;
+    }
+
+    .chart-title { font-size: 14px; font-weight: 700; }
+    .chart-meta  { font-size: 11px; color: var(--muted); }
+
+    /* ── Timestamps card ── */
+    .ts-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 18px;
+    }
+
+    .ts-row { display: flex; flex-direction: column; gap: 10px; }
+
+    .ts-item { display: flex; flex-direction: column; gap: 3px; }
+    .ts-lbl  { font-size: 11px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.6px; }
+    .ts-val  { font-size: 13px; color: var(--blue); font-family: 'Courier New', monospace; }
+
+    /* ── Raw payload ── */
+    .raw-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 18px;
+      margin-bottom: 22px;
+    }
+
+    .raw-head { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.7px; color: var(--muted); margin-bottom: 10px; }
+
+    .raw-body {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 12px;
+      font-family: 'Courier New', monospace;
+      font-size: 12px;
+      color: #79c0ff;
+      white-space: pre;
+      overflow-x: auto;
+      max-height: 180px;
+      overflow-y: auto;
+      line-height: 1.6;
+    }
+
+    /* ── Footer ── */
+    .footer {
+      text-align: center;
+      padding: 20px;
+      font-size: 11px;
+      color: var(--muted);
+      border-top: 1px solid var(--border);
+      margin-top: 10px;
+    }
+  </style>
+</head>
+<body>
+<div class="app">
+
+  <!-- Topbar -->
+  <div class="topbar">
+    <div class="topbar-left">
+      <div class="logo">H</div>
+      <div>
+        <div class="app-name">Honicel LAM</div>
+        <div class="app-sub">MQTT Dashboard</div>
+      </div>
+    </div>
+    <div class="topbar-right">
+      <div class="conn-badge disconnected" id="connBadge">
+        <span class="conn-dot"></span>
+        <span id="connText">Disconnected</span>
+      </div>
+      <button class="btn-icon" title="Settings" onclick="toggleConfig()">⚙</button>
+    </div>
+  </div>
+
+  <!-- Main -->
+  <div class="main">
+
+    <!-- Config panel -->
+    <div class="config-panel collapsed" id="configPanel">
+      <div class="config-head" onclick="toggleConfig()">
+        <div class="config-head-left">
+          <span>📡</span>
+          <span>MQTT Connection Settings</span>
+        </div>
+        <span class="config-chevron">▼</span>
+      </div>
+      <div class="config-body">
+        <div class="cfg-group">
+          <label class="cfg-label">Broker Host</label>
+          <input class="cfg-input" id="cfg-host" placeholder="xyz.emqxsl.com" value="">
+        </div>
+        <div class="cfg-group">
+          <label class="cfg-label">WebSocket Port</label>
+          <input class="cfg-input" id="cfg-port" type="number" placeholder="8084" value="8084">
+        </div>
+        <div class="cfg-group">
+          <label class="cfg-label">Topic</label>
+          <input class="cfg-input" id="cfg-topic" placeholder="honicel/lam/data" value="honicel/lam/data">
+        </div>
+        <div class="cfg-group">
+          <label class="cfg-label">Username</label>
+          <input class="cfg-input" id="cfg-user" placeholder="(kosong = no auth)" value="">
+        </div>
+        <div class="cfg-group">
+          <label class="cfg-label">Password</label>
+          <input class="cfg-input" id="cfg-pass" type="password" placeholder="••••••••" value="">
+        </div>
+        <div class="cfg-group">
+          <label class="cfg-label">TLS / WSS</label>
+          <div class="cfg-row">
+            <label class="toggle">
+              <input type="checkbox" id="cfg-tls" checked onchange="onTLSChange()">
+              <span class="toggle-track"></span>
+            </label>
+            <span class="toggle-label" id="tls-label">WSS (port 8084)</span>
+          </div>
+          <button class="btn-connect" onclick="applyConfig()" id="btnConnect">Connect</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Alerts -->
+    <div class="alert warn" id="alertWarn">
+      ⚠ Belum terhubung. Buka Settings (⚙) dan isi konfigurasi broker EMQX kamu.
+    </div>
+    <div class="alert err" id="alertErr">
+      <span id="errMsg"></span>
+    </div>
+
+    <!-- Metrics -->
+    <div class="section-label">Live Data</div>
+    <div class="metrics-grid" id="metricsGrid">
+      <!-- di-generate JS berdasarkan KEY_META -->
+    </div>
+
+    <!-- Chart + Timestamps -->
+    <div class="two-col">
+      <div class="chart-card">
+        <div class="chart-head">
+          <span class="chart-title">📈 Trend History</span>
+          <span class="chart-meta" id="chartMeta">—</span>
+        </div>
+        <canvas id="myChart" height="160"></canvas>
+      </div>
+      <div class="ts-card">
+        <div class="section-label" style="margin-bottom:14px">Timestamps</div>
+        <div class="ts-row">
+          <div class="ts-item">
+            <span class="ts-lbl">HMI Timestamp</span>
+            <span class="ts-val" id="hmiTs">—</span>
+          </div>
+          <div class="ts-item">
+            <span class="ts-lbl">Browser Received</span>
+            <span class="ts-val" id="browserTs">—</span>
+          </div>
+          <div class="ts-item">
+            <span class="ts-lbl">Message Count</span>
+            <span class="ts-val" id="msgCount">0</span>
+          </div>
+          <div class="ts-item">
+            <span class="ts-lbl">Broker</span>
+            <span class="ts-val" id="brokerInfo">—</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Raw payload -->
+    <div class="raw-card">
+      <div class="raw-head">📦 Raw payload dari Weintek HMI</div>
+      <div class="raw-body" id="rawBody">Menunggu data dari broker...</div>
+    </div>
+
+  </div><!-- /main -->
+
+  <div class="footer">
+    Honicel LAM Dashboard — MQTT over WebSocket — data tidak melewati server
+  </div>
+
+</div><!-- /app -->
+
+<script>
+// ─── CONFIG ────────────────────────────────────────────────────────
+// Sesuaikan KEY_META dengan nama address di EasyBuilder Pro
+// label = nama tampil, unit = satuan, color = warna card
+const KEY_META = {
+  'value':  { label: 'Value',   unit: '—',    color: 'c-blue'   },
+  'value1': { label: 'Value 1', unit: '—',    color: 'c-green'  },
+  'value2': { label: 'Value 2', unit: '—',    color: 'c-purple' },
+};
+
+const CHART_COLORS = ['#4493f8', '#3fb950', '#bc8cff', '#e3b341', '#2dd4bf'];
+const MAX_HISTORY  = 100;
+// ──────────────────────────────────────────────────────────────────
+
+let mqttClient  = null;
+let history     = [];
+let msgCount    = 0;
+let chart       = null;
+
+// ─── LocalStorage config persistence ──────────────────────────────
+function loadSavedConfig() {
+  try {
+    const s = localStorage.getItem('honicel_cfg');
+    if (!s) return;
+    const c = JSON.parse(s);
+    if (c.host)  document.getElementById('cfg-host').value  = c.host;
+    if (c.port)  document.getElementById('cfg-port').value  = c.port;
+    if (c.topic) document.getElementById('cfg-topic').value = c.topic;
+    if (c.user)  document.getElementById('cfg-user').value  = c.user;
+    if (c.tls !== undefined) {
+      document.getElementById('cfg-tls').checked = c.tls;
+      onTLSChange();
+    }
+  } catch(e) {}
+}
+
+function saveConfig(cfg) {
+  localStorage.setItem('honicel_cfg', JSON.stringify(cfg));
+}
+
+// ─── UI helpers ────────────────────────────────────────────────────
+function toggleConfig() {
+  document.getElementById('configPanel').classList.toggle('collapsed');
+}
+
+function onTLSChange() {
+  const tls  = document.getElementById('cfg-tls').checked;
+  const port = document.getElementById('cfg-port');
+  document.getElementById('tls-label').textContent = tls ? 'WSS (port 8084)' : 'WS (port 8083)';
+  if (tls  && port.value == 8083) port.value = 8084;
+  if (!tls && port.value == 8084) port.value = 8083;
+}
+
+function setConnBadge(state) {
+  // state: 'connected' | 'disconnected' | 'connecting'
+  const badge = document.getElementById('connBadge');
+  const text  = document.getElementById('connText');
+  badge.className = 'conn-badge ' + state;
+  text.textContent = state === 'connected'   ? 'Connected'
+                   : state === 'connecting'  ? 'Connecting...'
+                   : 'Disconnected';
+}
+
+function showAlert(type, msg) {
+  document.getElementById('alertWarn').classList.remove('show');
+  document.getElementById('alertErr').classList.remove('show');
+  if (type === 'warn') {
+    document.getElementById('alertWarn').classList.add('show');
+  } else if (type === 'err') {
+    document.getElementById('errMsg').textContent = '❌ ' + msg;
+    document.getElementById('alertErr').classList.add('show');
+  }
+}
+
+function hideAlerts() {
+  document.getElementById('alertWarn').classList.remove('show');
+  document.getElementById('alertErr').classList.remove('show');
+}
+
+// ─── Build metric cards ─────────────────────────────────────────────
+function buildCards() {
+  const grid = document.getElementById('metricsGrid');
+  grid.innerHTML = '';
+  for (const [key, meta] of Object.entries(KEY_META)) {
+    grid.innerHTML += `
+      <div class="metric-card ${meta.color}" id="card-${key}">
+        <div class="metric-lbl">${meta.label}</div>
+        <div class="metric-val" id="val-${key}">--</div>
+        <div class="metric-unit">${meta.unit}</div>
+      </div>`;
+  }
+}
+
+// ─── Update cards with flash ────────────────────────────────────────
+function updateCards(flatData) {
+  for (const [key] of Object.entries(KEY_META)) {
+    const el = document.getElementById('val-' + key);
+    if (!el) continue;
+    const v = flatData[key];
+    el.textContent = (v !== undefined && v !== null) ? v : '--';
+    el.classList.add('updated');
+    setTimeout(() => el.classList.remove('updated'), 600);
+  }
+}
+
+// ─── Chart ──────────────────────────────────────────────────────────
+function initChart() {
+  const keys     = Object.keys(KEY_META);
+  const datasets = keys.map((key, i) => ({
+    label:           KEY_META[key].label,
+    data:            [],
+    borderColor:     CHART_COLORS[i % CHART_COLORS.length],
+    backgroundColor: CHART_COLORS[i % CHART_COLORS.length] + '18',
+    borderWidth:     2,
+    tension:         0.4,
+    fill:            false,
+    pointRadius:     0,
+  }));
+
+  chart = new Chart(document.getElementById('myChart').getContext('2d'), {
+    type: 'line',
+    data: { labels: [], datasets },
+    options: {
+      responsive: true,
+      animation: { duration: 0 },
+      plugins: {
+        legend: { labels: { color: '#768390', font: { size: 11 } } }
+      },
+      scales: {
+        x: { ticks: { color: '#768390', maxTicksLimit: 8 }, grid: { color: '#1c2330' } },
+        y: { ticks: { color: '#768390' }, grid: { color: '#1c2330' } }
+      }
+    }
+  });
+}
+
+function pushChart(flatData) {
+  if (!chart) return;
+  const label = new Date().toLocaleTimeString('id-ID');
+  chart.data.labels.push(label);
+  if (chart.data.labels.length > MAX_HISTORY) chart.data.labels.shift();
+
+  const keys = Object.keys(KEY_META);
+  keys.forEach((key, i) => {
+    chart.data.datasets[i].data.push(flatData[key] ?? null);
+    if (chart.data.datasets[i].data.length > MAX_HISTORY)
+      chart.data.datasets[i].data.shift();
+  });
+
+  chart.update('none');
+
+  document.getElementById('chartMeta').textContent =
+    `${chart.data.labels.length} pts`;
+}
+
+// ─── MQTT ────────────────────────────────────────────────────────────
+function applyConfig() {
+  const host  = document.getElementById('cfg-host').value.trim();
+  const port  = parseInt(document.getElementById('cfg-port').value) || 8084;
+  const topic = document.getElementById('cfg-topic').value.trim() || 'honicel/lam/data';
+  const user  = document.getElementById('cfg-user').value.trim();
+  const pass  = document.getElementById('cfg-password') ? document.getElementById('cfg-pass').value : '';
+  const tls   = document.getElementById('cfg-tls').checked;
+
+  if (!host) { showAlert('err', 'Broker host tidak boleh kosong'); return; }
+
+  saveConfig({ host, port, topic, user, tls });
+
+  if (mqttClient) {
+    mqttClient.end(true);
+    mqttClient = null;
+  }
+
+  connectMQTT({ host, port, topic, user, pass, tls });
+
+  // Collapse config panel setelah connect
+  document.getElementById('configPanel').classList.add('collapsed');
+}
+
+function connectMQTT({ host, port, topic, user, pass, tls }) {
+  const protocol = tls ? 'wss' : 'ws';
+  const url      = `${protocol}://${host}:${port}/mqtt`;
+
+  setConnBadge('connecting');
+  document.getElementById('btnConnect').disabled = true;
+
+  const opts = {
+    clientId:       'honicel-web-' + Math.random().toString(16).slice(2, 8),
+    clean:          true,
+    reconnectPeriod: 5000,
+    connectTimeout: 10000,
+    rejectUnauthorized: false,
+  };
+
+  if (user) { opts.username = user; opts.password = pass; }
+
+  document.getElementById('brokerInfo').textContent = `${host}:${port}`;
+
+  mqttClient = mqtt.connect(url, opts);
+
+  mqttClient.on('connect', () => {
+    setConnBadge('connected');
+    hideAlerts();
+    document.getElementById('btnConnect').disabled = false;
+
+    mqttClient.subscribe(topic, { qos: 1 }, (err) => {
+      if (err) showAlert('err', 'Subscribe gagal: ' + err.message);
+    });
+  });
+
+  mqttClient.on('message', (t, message) => {
+    try {
+      const parsed = JSON.parse(message.toString());
+
+      // Parse format Weintek: { "d": { "key": [val] }, "ts": "..." }
+      const d   = parsed.d || {};
+      const ts  = parsed.ts || null;
+
+      const flat = {};
+      for (const [k, v] of Object.entries(d)) {
+        flat[k] = Array.isArray(v) ? v[0] : v;
+      }
+
+      msgCount++;
+      document.getElementById('msgCount').textContent = msgCount;
+      document.getElementById('hmiTs').textContent    = ts ? formatTs(ts) : '—';
+      document.getElementById('browserTs').textContent = formatTs(new Date().toISOString());
+
+      updateCards(flat);
+      pushChart(flat);
+
+      // Raw JSON reconstruct
+      document.getElementById('rawBody').textContent =
+        JSON.stringify(parsed, null, 2);
+
+    } catch (e) {
+      console.error('Parse error:', e, message.toString());
+    }
+  });
+
+  mqttClient.on('error', (err) => {
+    setConnBadge('disconnected');
+    document.getElementById('btnConnect').disabled = false;
+    showAlert('err', err.message);
+  });
+
+  mqttClient.on('close', () => {
+    setConnBadge('disconnected');
+    document.getElementById('btnConnect').disabled = false;
+  });
+
+  mqttClient.on('reconnect', () => {
+    setConnBadge('connecting');
+  });
+}
+
+function formatTs(ts) {
+  try {
+    return new Date(ts).toLocaleString('id-ID', { dateStyle: 'short', timeStyle: 'medium' });
+  } catch { return ts; }
+}
+
+// ─── Init ────────────────────────────────────────────────────────────
+buildCards();
+initChart();
+loadSavedConfig();
+
+// Tampilkan alert awal jika belum ada config tersimpan
+const saved = localStorage.getItem('honicel_cfg');
+if (!saved) {
+  showAlert('warn');
+  document.getElementById('configPanel').classList.remove('collapsed');
+}
+</script>
+</body>
+</html>
