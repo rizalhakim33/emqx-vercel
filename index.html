@@ -619,11 +619,20 @@ function pushChart(flatData) {
 // ─── MQTT ────────────────────────────────────────────────────────────
 function applyConfig() {
   const host  = document.getElementById('cfg-host').value.trim();
-  const port  = parseInt(document.getElementById('cfg-port').value) || 8084;
   const topic = document.getElementById('cfg-topic').value.trim() || 'honicel/lam/data';
   const user  = document.getElementById('cfg-user').value.trim();
-  const pass  = document.getElementById('cfg-password') ? document.getElementById('cfg-pass').value : '';
-  const tls   = document.getElementById('cfg-tls').checked;
+  const pass  = document.getElementById('cfg-pass').value;
+
+  // Kalau page HTTPS (Vercel) -> wajib WSS port 8084, override toggle
+  const isHttps = location.protocol === 'https:';
+  const tls   = isHttps ? true : document.getElementById('cfg-tls').checked;
+  const port  = isHttps ? 8084
+    : (parseInt(document.getElementById('cfg-port').value) || (tls ? 8084 : 8083));
+
+  // Sync UI
+  document.getElementById('cfg-tls').checked = tls;
+  document.getElementById('cfg-port').value  = port;
+  onTLSChange();
 
   if (!host) { showAlert('err', 'Broker host tidak boleh kosong'); return; }
 
@@ -636,12 +645,13 @@ function applyConfig() {
 
   connectMQTT({ host, port, topic, user, pass, tls });
 
-  // Collapse config panel setelah connect
   document.getElementById('configPanel').classList.add('collapsed');
 }
 
 function connectMQTT({ host, port, topic, user, pass, tls }) {
-  const protocol = tls ? 'wss' : 'ws';
+  // HTTPS page tidak boleh ws://, paksa wss://
+  const forceWss = location.protocol === 'https:';
+  const protocol = (tls || forceWss) ? 'wss' : 'ws';
   const url      = `${protocol}://${host}:${port}/mqtt`;
 
   setConnBadge('connecting');
